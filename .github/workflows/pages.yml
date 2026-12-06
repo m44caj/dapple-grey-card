@@ -1,4 +1,4 @@
-name: Decode PNGs and enable Pages
+name: Deploy GitHub Pages
 
 on:
   push:
@@ -6,60 +6,29 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   pages: write
+  id-token: write
 
 concurrency:
-  group: pages-setup
+  group: pages
   cancel-in-progress: false
 
 jobs:
-  setup:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Decode base64-encoded PNG files
+      - uses: actions/checkout@v4
+      - name: Assemble site folder
         run: |
-          set -euo pipefail
-          changed=0
-          for f in apple-touch-icon.png card.png icon-512.png; do
-            if file -b --mime-type "$f" | grep -qx 'image/png'; then
-              echo "$f is already a PNG"
-              continue
-            fi
-            if base64 -d "$f" > "$f.decoded" && file -b --mime-type "$f.decoded" | grep -qx 'image/png'; then
-              mv "$f.decoded" "$f"
-              changed=1
-              echo "Decoded $f"
-            else
-              echo "Failed to decode $f"
-              file "$f" || true
-              exit 1
-            fi
-          done
-          if [ "$changed" -eq 1 ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add apple-touch-icon.png card.png icon-512.png
-            git commit -m "Store PNG assets as binary"
-            git push
-          fi
-
-      - name: Enable GitHub Pages from main root
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if gh api repos/${{ github.repository }}/pages >/dev/null 2>&1; then
-            echo "Pages already enabled"
-            gh api repos/${{ github.repository }}/pages
-          else
-            echo "Creating Pages site"
-            gh api --method POST repos/${{ github.repository }}/pages \
-              -H "Accept: application/vnd.github+json" \
-              -f build_type=legacy \
-              -f 'source[branch]=main' \
-              -f 'source[path]=/'
-          fi
+          mkdir _site
+          cp index.html manifest.json apple-touch-icon.png card.png icon-512.png _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
